@@ -1,0 +1,150 @@
+name: Derle ve Yayınla
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  FLUTTER_VERSION: '3.29.3'
+
+jobs:
+  analyze:
+    name: Kod analizi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Proje iskeleti
+        run: |
+          flutter create --platforms=android,windows --org com.pikselhane --project-name pikselhane . > /dev/null
+          rm -rf test
+      - name: Analiz
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter pub get 2>&1 | tee ci.log
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee -a ci.log
+      - name: Hata raporu
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tool/report.sh analiz
+
+  windows:
+    name: Windows (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Proje iskeleti
+        shell: bash
+        run: |
+          pip install pillow
+          python tool/make_icon.py
+          flutter create --platforms=windows --org com.pikselhane --project-name pikselhane . > /dev/null
+          rm -rf test
+          python tool/patch_platforms.py
+      - name: Derle
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build windows --release 2>&1 | tee ci.log
+      - name: Taşınabilir ZIP
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Pikselhane-Windows-Tasinabilir.zip
+      - name: Kurulum dosyası (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DMyAppVersion=1.0.${{ github.run_number }}" installer\pikselhane.iss 2>&1 | Tee-Object -FilePath ci.log -Append
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item installer\Output\Pikselhane-Kurulum.exe Pikselhane-Windows-Kurulum.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            Pikselhane-Windows-Tasinabilir.zip
+            Pikselhane-Windows-Kurulum.exe
+      - name: Hata raporu
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tool/report.sh windows
+
+  android:
+    name: Android (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Proje iskeleti
+        run: |
+          pip install pillow
+          python tool/make_icon.py
+          flutter create --platforms=android --org com.pikselhane --project-name pikselhane . > /dev/null
+          rm -rf test
+          python tool/patch_platforms.py
+      - name: Derle
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee ci.log
+          cp build/app/outputs/flutter-apk/app-release.apk Pikselhane-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Pikselhane-Android.apk
+      - name: Hata raporu
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tool/report.sh android
+
+  release:
+    name: Sürüm yayınla
+    needs: [analyze, windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Pikselhane 1.0.${{ github.run_number }}
+          body: |
+            **İndirme**
+            - **Pikselhane-Windows-Kurulum.exe**: Windows kurulumu. Kurarken "Birlikte Aç" seçeneğini işaretlerseniz fotoğraflara sağ tıklayıp Pikselhane ile açabilirsiniz (Picasa tarzı şeffaf görüntüleyici).
+            - **Pikselhane-Windows-Tasinabilir.zip**: Kurulumsuz sürüm; ZIP'i açıp pikselhane.exe'yi çalıştırın.
+            - **Pikselhane-Android.apk**: Android telefon/tablet için.
+          files: dist/*
