@@ -55,6 +55,9 @@ Root: HKA; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.tif\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.tiff\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "Pikselhane.Medya"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
 
 [Run]
 Filename: "{app}\pikselhane.exe"; Description: "{cm:LaunchProgram,Pikselhane}"; Flags: nowait postinstall skipifsilent
