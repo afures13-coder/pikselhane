@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../services/file_image.dart';
 import '../services/library.dart';
 import '../services/output.dart';
 import '../widgets/app_scope.dart';
@@ -45,7 +45,7 @@ class _CollagePageState extends State<CollagePage> {
     Color(0xFF1565C0),
   ];
 
-  List<MediaItem> get _imgs => widget.items.where((m) => !m.isVideo).take(40).toList();
+  List<MediaItem> get _imgs => widget.items.where((m) => m.isImage).take(40).toList();
 
   @override
   void initState() {
@@ -79,7 +79,7 @@ class _CollagePageState extends State<CollagePage> {
     final p = _paths[m.id];
     if (p == null) return Container(color: Colors.grey.shade300);
     return EditedImage(
-      provider: ResizeImage(FileImage(File(p)), width: 1400, height: 1400, policy: ResizeImagePolicy.fit),
+      provider: mediaProvider(p, max: 1400),
       edits: AppScope.read(context).edits(m),
       fit: fit,
       quality: FilterQuality.high,

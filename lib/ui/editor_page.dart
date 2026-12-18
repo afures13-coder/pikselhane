@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../services/edit_params.dart';
+import '../services/file_image.dart';
 import '../services/image_ops.dart';
 import '../services/library.dart';
 import '../services/output.dart';
@@ -45,7 +45,7 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> _load() async {
     final path = await widget.item.resolvePath();
     if (!mounted || path == null) return;
-    final prov = ResizeImage(FileImage(File(path)), width: 2400, height: 2400, policy: ResizeImagePolicy.fit);
+    final prov = mediaProvider(path, max: 2400);
     final stream = prov.resolve(ImageConfiguration.empty);
     late ImageStreamListener l;
     l = ImageStreamListener((info, _) {
@@ -315,8 +315,11 @@ class _EditorPageState extends State<EditorPage> {
       Positioned.fill(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Center(
-            child: EditedImage(provider: prov, edits: _original ? null : e, effects: true, quality: FilterQuality.high),
+          child: InteractiveViewer(
+            maxScale: 10,
+            child: Center(
+              child: EditedImage(provider: prov, edits: _original ? null : e, effects: true, quality: FilterQuality.high),
+            ),
           ),
         ),
       ),

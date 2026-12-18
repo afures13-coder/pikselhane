@@ -9,6 +9,7 @@ import '../util.dart';
 import '../widgets/app_scope.dart';
 import '../widgets/edited_image.dart';
 import 'collage_page.dart';
+import 'compare_page.dart';
 import 'editor_page.dart';
 import 'slideshow_page.dart';
 import 'tools.dart';
@@ -36,8 +37,14 @@ class _HomePageState extends State<HomePage> {
     Navigator.of(context).push(isDesktop ? instantRoute(page) : MaterialPageRoute(builder: (_) => page));
   }
 
+  Future<void> _openFiles() async {
+    final items = await pickMediaFiles();
+    if (items.isEmpty || !mounted) return;
+    _open(items, 0);
+  }
+
   void _slideshow(List<MediaItem> list) {
-    final imgs = list.where((m) => !m.isVideo).toList();
+    final imgs = list.where((m) => m.isImage).toList();
     if (imgs.isEmpty) {
       toast(context, 'Slayt gösterisi için fotoğraf yok.');
       return;
@@ -79,14 +86,14 @@ class _HomePageState extends State<HomePage> {
       position: RelativeRect.fromRect(pos & const Size(1, 1), Offset.zero & overlay.size),
       items: [
         const PopupMenuItem(value: 'open', child: Text('Aç')),
-        if (!m.isVideo) const PopupMenuItem(value: 'edit', child: Text('Düzenle')),
+        if (m.isImage) const PopupMenuItem(value: 'edit', child: Text('Düzenle')),
         PopupMenuItem(value: 'fav', child: Text(st.meta(m).favorite ? 'Yıldızı kaldır' : 'Yıldızla')),
         const PopupMenuItem(value: 'album', child: Text('Albüme ekle…')),
         const PopupMenuItem(value: 'tag', child: Text('Etiket ekle…')),
         const PopupMenuItem(value: 'rl', child: Text('Sola döndür')),
         const PopupMenuItem(value: 'rr', child: Text('Sağa döndür')),
         if (WinShell.supported) const PopupMenuItem(value: 'explorer', child: Text('Klasörde göster')),
-        if (WinShell.supported && !m.isVideo) const PopupMenuItem(value: 'wall', child: Text('Masaüstü arka planı yap')),
+        if (WinShell.supported && m.isImage) const PopupMenuItem(value: 'wall', child: Text('Masaüstü arka planı yap')),
         const PopupMenuItem(value: 'hide', child: Text('Kütüphaneden gizle')),
         const PopupMenuItem(value: 'delete', child: Text('Sil…')),
       ],
@@ -152,6 +159,8 @@ class _HomePageState extends State<HomePage> {
         return 'Yıldızlılar';
       case Section.videos:
         return 'Videolar';
+      case Section.documents:
+        return 'PDF Belgeleri';
       case Section.memories:
         return 'Bu Gün Geçmişte';
       case Section.recent:
@@ -218,6 +227,19 @@ class _HomePageState extends State<HomePage> {
       );
     }
 
+    body = CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyA, control: true): () => st.selectAll(st.visible),
+        const SingleActivator(LogicalKeyboardKey.keyO, control: true): _openFiles,
+        const SingleActivator(LogicalKeyboardKey.escape): st.clearSelection,
+        const SingleActivator(LogicalKeyboardKey.delete): () {
+          if (st.selection.isNotEmpty) _delete(st, st.selectedItems);
+        },
+        const SingleActivator(LogicalKeyboardKey.f5): () => _slideshow(st.visible),
+      },
+      child: Focus(autofocus: true, child: body),
+    );
+
     return Scaffold(
       appBar: wide
           ? null
@@ -234,6 +256,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   PopupMenuButton<String>(
                     onSelected: (v) {
+                      if (v == 'open') _openFiles();
                       if (v == 'sort') st.updateSettings((s) => s.sortMode = s.sortMode == 'date' ? 'folder' : 'date');
                       if (v == 'settings') showSettings(context);
                       if (v == 'refresh') st.rescan();
@@ -242,6 +265,7 @@ class _HomePageState extends State<HomePage> {
                       }
                     },
                     itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'open', child: Text('Dosya aç (fotoğraf, TIFF, PDF, video)')),
                       PopupMenuItem(
                           value: 'sort',
                           child: Text(st.settings.sortMode == 'date' ? 'Klasöre göre grupla' : 'Tarihe göre grupla')),
@@ -317,6 +341,10 @@ class _HomePageState extends State<HomePage> {
           onPressed: () => _slideshow(st.visible),
           icon: const Icon(Icons.play_circle_outline),
         ),
+        IconButton(
+            tooltip: 'Dosya aç (Ctrl+O): fotoğraf, TIFF, PDF, video',
+            onPressed: _openFiles,
+            icon: const Icon(Icons.file_open_outlined)),
         IconButton(tooltip: 'Yenile', onPressed: st.rescan, icon: const Icon(Icons.refresh)),
         IconButton(
           tooltip: s.dark ? 'Açık tema' : 'Koyu tema',
@@ -508,6 +536,12 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.create_new_folder_outlined),
               label: const Text('Başka bir klasör seç…'),
             ),
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _openFiles,
+              icon: const Icon(Icons.file_open_outlined),
+              label: const Text('Tek bir dosya aç (fotoğraf, TIFF, PDF)'),
+            ),
             const SizedBox(height: 16),
             Text('İpucu: Bir klasörü bu pencereye sürükleyip bırakabilirsiniz.', style: t.bodySmall),
           ]),
@@ -622,12 +656,17 @@ class _HomePageState extends State<HomePage> {
                   act(Icons.photo_album_outlined, 'Albüme ekle', () => addToAlbumFlow(context, sel)),
                   act(Icons.sell_outlined, 'Etiketle', () => addTagFlow(context, sel)),
                   act(Icons.dashboard_customize_outlined, 'Kolaj', () {
-                    if (sel.where((m) => !m.isVideo).length < 2) {
+                    if (sel.where((m) => m.isImage).length < 2) {
                       toast(context, 'Kolaj için en az 2 fotoğraf seçin.');
                       return;
                     }
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => CollagePage(items: sel)));
                   }),
+                  if (sel.length == 2 && sel.every((m) => m.isImage))
+                    act(Icons.compare, 'Karşılaştır', () {
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ComparePage(a: sel[0], b: sel[1])));
+                    }),
+                  act(Icons.picture_as_pdf_outlined, 'PDF yap', () => showMakePdfDialog(context, sel)),
                   act(Icons.ios_share, 'Dışa aktar', () => showExportDialog(context, sel)),
                   act(Icons.rotate_right, 'Döndür', () => st.rotate(sel, 1)),
                   if (st.section == Section.album)
@@ -744,6 +783,7 @@ class _Sidebar extends StatelessWidget {
     final tags = st.allTags;
     final favCount = st.countWhere((m) => st.meta(m).favorite);
     final vidCount = st.countWhere((m) => m.isVideo);
+    final pdfCount = st.countWhere((m) => m.isPdf);
     final memCount = st.memories.length;
 
     Widget tile(IconData icon, String label, Section s, {String? arg, int? count, Widget? trailing}) {
@@ -792,6 +832,7 @@ class _Sidebar extends StatelessWidget {
           tile(Icons.photo_library_outlined, 'Tüm Fotoğraflar', Section.all, count: st.items.length),
           tile(Icons.star_outline, 'Yıldızlılar', Section.favorites, count: favCount),
           tile(Icons.movie_outlined, 'Videolar', Section.videos, count: vidCount),
+          if (pdfCount > 0) tile(Icons.picture_as_pdf_outlined, 'PDF Belgeleri', Section.documents, count: pdfCount),
           tile(Icons.history, 'Bu Gün Geçmişte', Section.memories, count: memCount),
           tile(Icons.schedule, 'Son 30 Gün', Section.recent),
           tile(Icons.auto_fix_high, 'Düzenlenenler', Section.edited),

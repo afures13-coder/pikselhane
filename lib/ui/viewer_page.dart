@@ -5,8 +5,10 @@ import 'dart:ui' as ui;
 import 'package:exif/exif.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pdfrx/pdfrx.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/file_image.dart';
 import '../services/image_ops.dart';
 import '../services/library.dart';
 import '../services/viewer_window.dart';
@@ -40,6 +42,10 @@ class _ViewerPageState extends State<ViewerPage> {
   bool _ui = true;
   bool _info = false;
   bool _closing = false;
+  bool _zoomed = false;
+  int _pointers = 0;
+
+  bool get _lockPaging => _zoomed || _pointers >= 2 || (items.isNotEmpty && current.isPdf);
 
   @override
   void initState() {
@@ -132,13 +138,13 @@ class _ViewerPageState extends State<ViewerPage> {
   }
 
   Future<void> _edit() async {
-    if (current.isVideo) return;
+    if (!current.isImage) return;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => EditorPage(item: current)));
     _focus.requestFocus();
   }
 
   Future<void> _slideshow() async {
-    final imgs = items.where((m) => !m.isVideo).toList();
+    final imgs = items.where((m) => m.isImage).toList();
     if (imgs.isEmpty) return;
     final start = imgs.indexOf(current);
     await Navigator.of(context).push(instantRoute(SlideshowPage(items: imgs, initial: start < 0 ? 0 : start)));
@@ -183,7 +189,7 @@ class _ViewerPageState extends State<ViewerPage> {
     if (path == null) return;
     var target = path;
     final e = st.edits(m);
-    if (e != null) {
+    if (e != null || m.isTiff) {
       final bytes = await renderEdited(path, e);
       final dir = await Directory.systemTemp.createTemp('pikselhane');
       target = '${dir.path}${Platform.pathSeparator}arka_plan.jpg';
@@ -235,11 +241,19 @@ class _ViewerPageState extends State<ViewerPage> {
                   _focus.requestFocus();
                   isDesktop ? _close() : setState(() => _ui = !_ui);
                 },
-                child: PageView.builder(
+                child: Listener(
+                  onPointerDown: (_) => setState(() => _pointers++),
+                  onPointerUp: (_) => setState(() => _pointers = (_pointers - 1).clamp(0, 10).toInt()),
+                  onPointerCancel: (_) => setState(() => _pointers = (_pointers - 1).clamp(0, 10).toInt()),
+                  child: PageView.builder(
                   controller: _pc,
+                  physics: _lockPaging ? const NeverScrollableScrollPhysics() : null,
                   itemCount: items.length,
                   onPageChanged: (i) {
-                    setState(() => index = i);
+                    setState(() {
+                      index = i;
+                      _zoomed = false;
+                    });
                     _scrollStrip();
                   },
                   itemBuilder: (ctx, i) {
@@ -249,15 +263,21 @@ class _ViewerPageState extends State<ViewerPage> {
                           wide ? 40 : 0, wide ? 56 : 0, (wide ? 40 : 0) + (_info ? 300 : 0), wide ? 150 : 0),
                       child: it.isVideo
                           ? _VideoView(item: it, active: i == index)
-                          : _PhotoView(
-                              item: it,
-                              onTap: () {
-                                _focus.requestFocus();
-                                setState(() => _ui = !_ui);
-                              },
-                            ),
+                          : it.isPdf
+                              ? _PdfView(item: it)
+                              : _PhotoView(
+                                  item: it,
+                                  onTap: () {
+                                    _focus.requestFocus();
+                                    setState(() => _ui = !_ui);
+                                  },
+                                  onZoom: (z) {
+                                    if (i == index && z != _zoomed) setState(() => _zoomed = z);
+                                  },
+                                ),
                     );
                   },
+                ),
                 ),
               ),
             ),
@@ -321,19 +341,19 @@ class _ViewerPageState extends State<ViewerPage> {
                     _tb(Icons.chevron_left, 'Önceki (←)', () => _go(index - 1)),
                     _tb(Icons.chevron_right, 'Sonraki (→)', () => _go(index + 1)),
                     const _Sep(),
-                    if (!m.isVideo) ...[
+                    if (m.isImage) ...[
                       _tb(Icons.rotate_left, 'Sola döndür (L)', () => st.rotate([m], -1)),
                       _tb(Icons.rotate_right, 'Sağa döndür (R)', () => st.rotate([m], 1)),
                     ],
                     if (!widget.standalone)
                       _tb(mt.favorite ? Icons.star : Icons.star_border, 'Yıldızla (S)', () => st.toggleFavorite(m),
                           color: mt.favorite ? Colors.amber : null),
-                    if (!m.isVideo && !widget.standalone) _tb(Icons.auto_fix_high, 'Düzenle (E)', _edit),
-                    _tb(Icons.slideshow, 'Slayt gösterisi (F5)', _slideshow),
+                    if (m.isImage && !widget.standalone) _tb(Icons.auto_fix_high, 'Düzenle (E)', _edit),
+                    if (!m.isPdf) _tb(Icons.slideshow, 'Slayt gösterisi (F5)', _slideshow),
                     const _Sep(),
                     _tb(Icons.info_outline, 'Bilgi (I)', () => setState(() => _info = !_info),
                         color: _info ? Colors.lightBlueAccent : null),
-                    if (WinShell.supported && !m.isVideo) _tb(Icons.wallpaper, 'Masaüstü arka planı yap', _wallpaper),
+                    if (WinShell.supported && m.isImage) _tb(Icons.wallpaper, 'Masaüstü arka planı yap', _wallpaper),
                     if (WinShell.supported) _tb(Icons.folder_open, 'Klasörde göster', () => WinShell.showInExplorer(m.id)),
                     _tb(Icons.delete_outline, 'Sil (Del)', _delete),
                   ]),
@@ -525,7 +545,8 @@ class _BlurBackdrop extends StatelessWidget {
 class _PhotoView extends StatefulWidget {
   final MediaItem item;
   final VoidCallback onTap;
-  const _PhotoView({required this.item, required this.onTap});
+  final ValueChanged<bool> onZoom;
+  const _PhotoView({required this.item, required this.onTap, required this.onZoom});
 
   @override
   State<_PhotoView> createState() => _PhotoViewState();
@@ -535,6 +556,19 @@ class _PhotoViewState extends State<_PhotoView> {
   final _tc = TransformationController();
   late final Future<String?> _path = widget.item.resolvePath();
   TapDownDetails? _dt;
+  bool _zoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tc.addListener(() {
+      final z = _tc.value.getMaxScaleOnAxis() > 1.02;
+      if (z != _zoomed) {
+        setState(() => _zoomed = z);
+        widget.onZoom(z);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -567,7 +601,10 @@ class _PhotoViewState extends State<_PhotoView> {
         return InteractiveViewer(
           transformationController: _tc,
           minScale: 1,
-          maxScale: 10,
+          maxScale: 12,
+          // Yakınlaştırılmamışken tek parmak kaydırma sayfa değiştirir;
+          // iki parmakla sıkıştırma her zaman yakınlaştırır.
+          panEnabled: _zoomed || isDesktop,
           child: Center(
             child: GestureDetector(
               onTap: widget.onTap,
@@ -578,8 +615,7 @@ class _PhotoViewState extends State<_PhotoView> {
                   BoxShadow(color: Color(0x88000000), blurRadius: 30, spreadRadius: 2),
                 ]),
                 child: EditedImage(
-                  provider: ResizeImage(FileImage(File(path)),
-                      width: 4096, height: 4096, policy: ResizeImagePolicy.fit),
+                  provider: mediaProvider(path, max: widget.item.isTiff ? 3000 : 4096),
                   edits: st.edits(widget.item),
                   effects: true,
                   quality: FilterQuality.high,
@@ -738,7 +774,7 @@ class _InfoPanelState extends State<_InfoPanel> {
   Future<void> _load() async {
     final path = await widget.item.resolvePath();
     final out = <String, String>{};
-    if (path != null && !widget.item.isVideo) {
+    if (path != null && widget.item.isImage) {
       try {
         final raf = await File(path).open();
         final len = await raf.length();
@@ -785,7 +821,7 @@ class _InfoPanelState extends State<_InfoPanel> {
       MapEntry('Klasör', m.folder),
       MapEntry('Boyut', fmtSize(m.size)),
       MapEntry('Tarih', fmtDateTime(m.date)),
-      MapEntry('Tür', m.isVideo ? 'Video' : 'Fotoğraf'),
+      MapEntry('Tür', m.isVideo ? 'Video' : (m.isPdf ? 'PDF belgesi' : (m.isTiff ? 'Fotoğraf (TIFF)' : 'Fotoğraf'))),
       if (mt.tags.isNotEmpty) MapEntry('Etiketler', mt.tags.join(', ')),
       if (st.edits(m) != null) const MapEntry('Düzenleme', 'Var (orijinal korunuyor)'),
       ...?_exif?.entries,
@@ -811,6 +847,7 @@ class _InfoPanelState extends State<_InfoPanel> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      if (m.isImage && _path != null) _Histogram(path: _path!),
                       for (final r in rows)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
@@ -842,4 +879,95 @@ class _InfoPanelState extends State<_InfoPanel> {
       ),
     );
   }
+}
+
+class _PdfView extends StatelessWidget {
+  final MediaItem item;
+  const _PdfView({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: item.resolvePath(),
+      builder: (context, snap) {
+        final path = snap.data;
+        if (path == null) {
+          return const Center(child: CircularProgressIndicator(color: Colors.white54));
+        }
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: PdfViewer.file(
+            path,
+            params: const PdfViewerParams(backgroundColor: Color(0x66000000)),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Picasa'daki gibi histogram (RGB + parlaklık).
+class _Histogram extends StatefulWidget {
+  final String path;
+  const _Histogram({required this.path});
+  @override
+  State<_Histogram> createState() => _HistogramState();
+}
+
+class _HistogramState extends State<_Histogram> {
+  late final Future<List<List<int>>> _f = computeHistogram(widget.path);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Histogram', style: TextStyle(color: Colors.white54, fontSize: 11)),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 90,
+          child: FutureBuilder<List<List<int>>>(
+            future: _f,
+            builder: (ctx, snap) => snap.hasData
+                ? CustomPaint(size: Size.infinite, painter: _HistPainter(snap.data!))
+                : const Center(child: LinearProgressIndicator()),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _HistPainter extends CustomPainter {
+  final List<List<int>> h;
+  _HistPainter(this.h);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0x22FFFFFF));
+    var maxV = 1;
+    for (var c = 0; c < 3; c++) {
+      for (var i = 2; i < 254; i++) {
+        if (h[c][i] > maxV) maxV = h[c][i];
+      }
+    }
+    const colors = [Color(0x99FF5252), Color(0x9969F0AE), Color(0x99448AFF)];
+    for (var c = 0; c < 3; c++) {
+      final path = Path()..moveTo(0, size.height);
+      for (var i = 0; i < 256; i++) {
+        final x = i / 255 * size.width;
+        final y = size.height - (h[c][i] / maxV).clamp(0.0, 1.0).toDouble() * size.height;
+        path.lineTo(x, y);
+      }
+      path
+        ..lineTo(size.width, size.height)
+        ..close();
+      canvas.drawPath(path, Paint()
+        ..color = colors[c]
+        ..blendMode = BlendMode.plus);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HistPainter old) => old.h != h;
 }

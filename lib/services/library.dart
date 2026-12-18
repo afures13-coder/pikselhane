@@ -5,15 +5,17 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:photo_manager/photo_manager.dart';
 
-enum MediaKind { image, video }
+enum MediaKind { image, video, pdf }
 
-const imageExts = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp'};
+const imageExts = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif', '.tiff'};
+const docExts = {'.pdf'};
 const videoExts = {'.mp4', '.mov', '.avi', '.mkv', '.wmv', '.m4v', '.3gp', '.webm'};
 
 MediaKind? kindOfPath(String path) {
   final e = p.extension(path).toLowerCase();
   if (imageExts.contains(e)) return MediaKind.image;
   if (videoExts.contains(e)) return MediaKind.video;
+  if (docExts.contains(e)) return MediaKind.pdf;
   return null;
 }
 
@@ -40,6 +42,12 @@ class MediaItem {
   }) : _path = path;
 
   bool get isVideo => kind == MediaKind.video;
+  bool get isPdf => kind == MediaKind.pdf;
+  bool get isImage => kind == MediaKind.image;
+  bool get isTiff {
+    final n = name.toLowerCase();
+    return n.endsWith('.tif') || n.endsWith('.tiff');
+  }
   String? get knownPath => _path;
   String get folderName {
     final f = folder.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
@@ -160,6 +168,26 @@ class LibraryService {
     if (home == null) return null;
     final d = p.join(home, 'Pictures');
     return Directory(d).existsSync() ? d : null;
+  }
+
+  /// Kullanıcının seçtiği dosyalardan öğe listesi (Dosya Aç).
+  static List<MediaItem> itemsFromPaths(List<String> paths) {
+    final out = <MediaItem>[];
+    for (final path in paths) {
+      final k = kindOfPath(path);
+      if (k == null) continue;
+      final f = File(path);
+      DateTime date = DateTime.now();
+      int size = 0;
+      try {
+        final st = f.statSync();
+        date = st.modified;
+        size = st.size;
+      } catch (_) {}
+      out.add(MediaItem(
+          id: path, name: p.basename(path), folder: p.dirname(path), kind: k, date: date, size: size, path: path));
+    }
+    return out;
   }
 
   /// Bir dosyanın bulunduğu klasördeki medya (Birlikte Aç ile açılınca).

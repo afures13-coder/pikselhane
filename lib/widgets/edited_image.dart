@@ -1,10 +1,12 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:pdfrx/pdfrx.dart';
+
 import '../services/edit_params.dart';
+import '../services/file_image.dart';
 import '../services/library.dart';
 
 /// Tahribatsız düzenlemeleri anında uygulayarak bir görüntü çizer.
@@ -191,7 +193,7 @@ class MediaThumb extends StatelessWidget {
             return Container(color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.4));
           }
           return EditedImage(
-              provider: MemoryImage(b), edits: item.isVideo ? null : edits, fit: fit, quality: FilterQuality.low);
+              provider: MemoryImage(b), edits: item.isImage ? edits : null, fit: fit, quality: FilterQuality.low);
         },
       );
     }
@@ -223,11 +225,45 @@ class MediaThumb extends StatelessWidget {
         ),
       );
     }
+    if (item.isPdf) return PdfThumb(path: item.id);
     return EditedImage(
-      provider: ResizeImage(FileImage(File(item.id)), width: px, height: px, policy: ResizeImagePolicy.fit),
+      provider: mediaProvider(item.id, max: px),
       edits: edits,
       fit: fit,
       quality: FilterQuality.low,
+    );
+  }
+}
+
+/// PDF belgesinin ilk sayfasından küçük resim.
+class PdfThumb extends StatelessWidget {
+  final String path;
+  const PdfThumb({super.key, required this.path});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.white,
+      child: Stack(fit: StackFit.expand, children: [
+        PdfDocumentViewBuilder.file(
+          path,
+          builder: (context, document) {
+            if (document == null) {
+              return const Center(child: Icon(Icons.picture_as_pdf, color: Colors.redAccent, size: 40));
+            }
+            return PdfPageView(document: document, pageNumber: 1);
+          },
+        ),
+        Positioned(
+          left: 6,
+          top: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(color: Colors.red.shade700, borderRadius: BorderRadius.circular(4)),
+            child: const Text('PDF', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ]),
     );
   }
 }
