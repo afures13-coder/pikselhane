@@ -9,7 +9,7 @@ import 'services/store.dart';
 import 'services/win_shell.dart';
 import 'util.dart';
 
-enum Section { all, favorites, videos, memories, recent, edited, folder, album, tag }
+enum Section { all, favorites, videos, documents, memories, recent, edited, folder, album, tag }
 
 class MediaGroup {
   final String title;
@@ -140,6 +140,9 @@ class AppState extends ChangeNotifier {
       case Section.videos:
         it = it.where((m) => m.isVideo);
         break;
+      case Section.documents:
+        it = it.where((m) => m.isPdf);
+        break;
       case Section.memories:
         it = it.where((m) => m.date.month == now.month && m.date.day == now.day && m.date.year < now.year);
         break;
@@ -213,7 +216,7 @@ class AppState extends ChangeNotifier {
     final now = DateTime.now();
     return items
         .where((m) =>
-            !m.isVideo && m.date.month == now.month && m.date.day == now.day && m.date.year < now.year)
+            m.isImage && m.date.month == now.month && m.date.day == now.day && m.date.year < now.year)
         .toList();
   }
 
@@ -307,7 +310,7 @@ class AppState extends ChangeNotifier {
 
   void rotate(Iterable<MediaItem> list, int dir) {
     for (final m in list) {
-      if (m.isVideo) continue;
+      if (!m.isImage) continue;
       final mt = store.edit(m.id);
       final e = mt.edits?.copy() ?? EditParams();
       e.quarterTurns = (e.quarterTurns + dir) % 4;
