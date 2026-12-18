@@ -25,6 +25,15 @@ Her `main` dalına gönderimde GitHub Actions üçünü de otomatik derler ve ye
 - Slayt gösterisi, Kolaj (Izgara / Mozaik / Fotoğraf Yığını), toplu dışa aktarma
 - Masaüstü arka planı yapma, Klasörde göster, Geri Dönüşüm Kutusu'na silme
 
+## 1.1 ile gelenler
+- **TIFF** (.tif/.tiff) dosyalarını açma, düzenleme ve JPEG/PNG'ye dönüştürme
+- **PDF görüntüleyici**: kütüphanede PDF küçük resimleri, "PDF Belgeleri" bölümü, sayfa sayfa kaydırma ve yakınlaştırma
+- **Telefonda iki parmakla yakınlaştırma** (görüntüleyici, düzenleyici ve karşılaştırma ekranında); yakınlaştırınca sayfa kaymaz
+- **Dosya aç** (Ctrl+O): kütüphaneye eklemeden tek dosya açma (Android dahil)
+- **Fotoğraflardan PDF yap**: sayfa başına 1/2/4/6/12 fotoğraf, başlık ve açıklamalarla
+- **Karşılaştır**: iki fotoğrafı yan yana, eşzamanlı yakınlaştırmayla
+- **Histogram** (bilgi panelinde), PNG olarak dışa aktarma, Ctrl+A / Del / F5 / Esc kısayolları
+
 ## Ekstralar
 - **Bu Gün Geçmişte**: geçmiş yıllarda bugün çekilen fotoğraflar
 - **Kopya Bulucu**: birebir aynı dosyaları bulur, boşa giden alanı gösterir
