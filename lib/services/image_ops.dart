@@ -8,12 +8,55 @@ import 'package:image/image.dart' as img;
 import 'edit_params.dart';
 
 /// Düzenlemeleri tam çözünürlükte uygulayıp JPEG üretir (arka plan iş parçacığında).
-Future<Uint8List> renderEdited(String path, EditParams? e, {int? maxSide, int quality = 92}) {
+Future<Uint8List> renderEdited(String path, EditParams? e, {int? maxSide, int quality = 92, bool png = false}) {
   final j = e?.toJson();
-  return Isolate.run(() => _render(path, j, maxSide, quality));
+  return Isolate.run(() => _render(path, j, maxSide, quality, png));
 }
 
-Uint8List _render(String path, Map<String, dynamic>? j, int? maxSide, int quality) {
+/// TIFF vb. dosyaları ekranda gösterilebilir JPEG/PNG'ye çevirir.
+Future<Uint8List> decodeForDisplay(String path, int maxSide) {
+  return Isolate.run(() {
+    final bytes = File(path).readAsBytesSync();
+    var im = img.decodeImage(bytes);
+    if (im == null) throw Exception('Görüntü çözülemedi: $path');
+    if (math.max(im.width, im.height) > maxSide) {
+      im = im.width >= im.height
+          ? img.copyResize(im, width: maxSide, interpolation: img.Interpolation.average)
+          : img.copyResize(im, height: maxSide, interpolation: img.Interpolation.average);
+    }
+    if (im.hasAlpha) return Uint8List.fromList(img.encodePng(im, level: 1));
+    if (im.format != img.Format.uint8 || im.hasPalette) {
+      im = im.convert(format: img.Format.uint8, numChannels: 3);
+    }
+    return Uint8List.fromList(img.encodeJpg(im, quality: 92));
+  });
+}
+
+/// Histogram: [kırmızı, yeşil, mavi, parlaklık] her biri 256 kutu.
+Future<List<List<int>>> computeHistogram(String path) {
+  return Isolate.run(() {
+    final bytes = File(path).readAsBytesSync();
+    var im = img.decodeImage(bytes);
+    final out = List.generate(4, (_) => List<int>.filled(256, 0));
+    if (im == null) return out;
+    im = img.copyResize(im, width: math.min(im.width, 400));
+    if (im.format != img.Format.uint8 || im.hasPalette) {
+      im = im.convert(format: img.Format.uint8, numChannels: 3);
+    }
+    for (final px in im) {
+      final r = px.r.toInt().clamp(0, 255).toInt();
+      final g = px.g.toInt().clamp(0, 255).toInt();
+      final b = px.b.toInt().clamp(0, 255).toInt();
+      out[0][r]++;
+      out[1][g]++;
+      out[2][b]++;
+      out[3][(0.2126 * r + 0.7152 * g + 0.0722 * b).round().clamp(0, 255).toInt()]++;
+    }
+    return out;
+  });
+}
+
+Uint8List _render(String path, Map<String, dynamic>? j, int? maxSide, int quality, bool png) {
   final bytes = File(path).readAsBytesSync();
   var im = img.decodeImage(bytes);
   if (im == null) throw Exception('Görüntü çözülemedi: $path');
@@ -23,6 +66,10 @@ Uint8List _render(String path, Map<String, dynamic>? j, int? maxSide, int qualit
     im = im.width >= im.height
         ? img.copyResize(im, width: maxSide, interpolation: img.Interpolation.average)
         : img.copyResize(im, height: maxSide, interpolation: img.Interpolation.average);
+  }
+  if (png) return Uint8List.fromList(img.encodePng(im, level: 6));
+  if (im.format != img.Format.uint8 || im.hasPalette) {
+    im = im.convert(format: img.Format.uint8, numChannels: 3);
   }
   return Uint8List.fromList(img.encodeJpg(im, quality: quality));
 }
