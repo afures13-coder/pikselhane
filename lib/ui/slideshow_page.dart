@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/file_image.dart';
 import '../services/library.dart';
 import '../services/viewer_window.dart';
 import '../util.dart';
@@ -60,7 +60,7 @@ class _SlideshowPageState extends State<SlideshowPage> {
     if (!mounted) return;
     setState(() => _paths[m.id] = p);
     if (p != null) {
-      precacheImage(ResizeImage(FileImage(File(p)), width: 3000, height: 3000, policy: ResizeImagePolicy.fit), context);
+      precacheImage(mediaProvider(p, max: 3000), context);
     }
   }
 
@@ -127,7 +127,7 @@ class _SlideshowPageState extends State<SlideshowPage> {
         ? const SizedBox.expand()
         : EditedImage(
             key: ValueKey(m.id),
-            provider: ResizeImage(FileImage(File(path)), width: 3000, height: 3000, policy: ResizeImagePolicy.fit),
+            provider: mediaProvider(path, max: 3000),
             edits: st.edits(m),
             effects: true,
             quality: FilterQuality.high,

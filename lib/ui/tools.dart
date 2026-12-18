@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../services/image_ops.dart';
 import '../services/library.dart';
 import '../services/output.dart';
+import '../services/pdf_maker.dart';
 import '../util.dart';
 import '../widgets/app_scope.dart';
 import '../widgets/edited_image.dart';
@@ -12,7 +13,7 @@ import '../widgets/edited_image.dart';
 // ---------------- Toplu dışa aktarma ----------------
 
 Future<void> showExportDialog(BuildContext context, List<MediaItem> items) async {
-  final imgs = items.where((m) => !m.isVideo).toList();
+  final imgs = items.where((m) => m.isImage).toList();
   if (imgs.isEmpty) {
     toast(context, 'Dışa aktarılacak fotoğraf yok.');
     return;
@@ -31,6 +32,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   int? _max = 1600;
   double _q = 88;
   bool _applyEdits = true;
+  bool _png = false;
   String _dir = '';
   int _done = 0;
   bool _running = false;
@@ -57,8 +59,9 @@ class _ExportDialogState extends State<_ExportDialog> {
       try {
         final path = await m.resolvePath();
         if (path == null) throw Exception('dosya yok');
-        final bytes = await renderEdited(path, _applyEdits ? st.edits(m) : null, maxSide: _max, quality: _q.round());
-        await Output.save(bytes, '${p.basenameWithoutExtension(m.name)}.jpg', customDir: _dir);
+        final bytes = await renderEdited(path, _applyEdits ? st.edits(m) : null,
+            maxSide: _max, quality: _q.round(), png: _png);
+        await Output.save(bytes, '${p.basenameWithoutExtension(m.name)}.${_png ? 'png' : 'jpg'}', customDir: _dir);
       } catch (e) {
         _errors.add('${m.name}: $e');
       }
@@ -92,8 +95,22 @@ class _ExportDialogState extends State<_ExportDialog> {
                     ChoiceChip(label: Text(e.value), selected: _max == e.key, onSelected: (_) => setState(() => _max = e.key)),
                 ]),
                 const SizedBox(height: 12),
-                Text('JPEG kalitesi: ${_q.round()}'),
-                Slider(value: _q, min: 50, max: 100, onChanged: (v) => setState(() => _q = v)),
+                const Text('Biçim'),
+                const SizedBox(height: 4),
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('JPEG')),
+                    ButtonSegment(value: true, label: Text('PNG (kayıpsız)')),
+                  ],
+                  selected: {_png},
+                  onSelectionChanged: (v) => setState(() => _png = v.first),
+                ),
+                if (!_png) ...[
+                  const SizedBox(height: 8),
+                  Text('JPEG kalitesi: ${_q.round()}'),
+                  Slider(value: _q, min: 50, max: 100, onChanged: (v) => setState(() => _q = v)),
+                ],
+                const Text('TIFF dosyaları da bu sayede JPEG/PNG\'ye dönüştürülebilir.', style: TextStyle(fontSize: 12)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Düzenlemeleri uygula'),
@@ -403,4 +420,135 @@ Future<void> addTagFlow(BuildContext context, List<MediaItem> items) async {
   if (t == null || t.trim().isEmpty) return;
   st.addTag(items, t);
   if (context.mounted) toast(context, '"${t.trim()}" etiketi ${items.length} öğeye eklendi.');
+}
+
+// ---------------- Fotoğraflardan PDF ----------------
+
+Future<void> showMakePdfDialog(BuildContext context, List<MediaItem> items) async {
+  final imgs = items.where((m) => m.isImage).toList();
+  if (imgs.isEmpty) {
+    toast(context, 'PDF için fotoğraf seçin.');
+    return;
+  }
+  await showDialog(context: context, builder: (_) => _MakePdfDialog(items: imgs));
+}
+
+class _MakePdfDialog extends StatefulWidget {
+  final List<MediaItem> items;
+  const _MakePdfDialog({required this.items});
+  @override
+  State<_MakePdfDialog> createState() => _MakePdfDialogState();
+}
+
+class _MakePdfDialogState extends State<_MakePdfDialog> {
+  final _title = TextEditingController();
+  int _perPage = 1;
+  bool _landscape = false;
+  bool _captions = true;
+  bool _running = false;
+  int _done = 0;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    final st = AppScope.read(context);
+    setState(() => _running = true);
+    try {
+      final bytes = await PdfMaker.build(
+        items: widget.items,
+        editsOf: st.edits,
+        captionOf: (m) => st.meta(m).caption,
+        title: _title.text.trim(),
+        perPage: _perPage,
+        landscape: _landscape,
+        captions: _captions,
+        onProgress: (n) {
+          if (mounted) setState(() => _done = n);
+        },
+      );
+      final name = '${_title.text.trim().isEmpty ? 'fotograflar' : _title.text.trim()}_${Output.stamp()}.pdf';
+      final out = await PdfMaker.saveWithDialog(bytes, name);
+      if (!mounted) return;
+      Navigator.pop(context);
+      toast(context, out == null ? 'PDF kaydedilmedi.' : 'PDF kaydedildi: $out');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _running = false);
+      toast(context, 'PDF oluşturulamadı: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.items.length;
+    return AlertDialog(
+      title: Text('$n fotoğraftan PDF oluştur'),
+      content: SizedBox(
+        width: 420,
+        child: _running
+            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                LinearProgressIndicator(value: _done >= n ? null : _done / n),
+                const SizedBox(height: 12),
+                Text(_done >= n ? 'PDF hazırlanıyor…' : 'Fotoğraflar işleniyor: $_done / $n'),
+              ])
+            : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                TextField(
+                  controller: _title,
+                  decoration: const InputDecoration(labelText: 'Başlık (isteğe bağlı)', hintText: 'örn. Kapadokya 2026'),
+                ),
+                const SizedBox(height: 14),
+                const Text('Sayfa başına fotoğraf'),
+                Wrap(spacing: 6, children: [
+                  for (final k in [1, 2, 4, 6, 12])
+                    ChoiceChip(
+                      label: Text(k == 12 ? '12 (temas sayfası)' : '$k'),
+                      selected: _perPage == k,
+                      onSelected: (_) => setState(() => _perPage = k),
+                    ),
+                ]),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Yatay sayfa'),
+                  value: _landscape,
+                  onChanged: (v) => setState(() => _landscape = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Açıklama / dosya adı yaz'),
+                  value: _captions,
+                  onChanged: (v) => setState(() => _captions = v),
+                ),
+                Text('${(n / _perPage).ceil()} sayfa, A4 boyutunda', style: const TextStyle(fontSize: 12)),
+              ]),
+      ),
+      actions: _running
+          ? []
+          : [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+              FilledButton.icon(onPressed: _run, icon: const Icon(Icons.picture_as_pdf), label: const Text('Oluştur')),
+            ],
+    );
+  }
+}
+
+// ---------------- Dosya aç ----------------
+
+/// Fotoğraf, TIFF, video veya PDF dosyalarını seçtirip listesini döndürür.
+Future<List<MediaItem>> pickMediaFiles() async {
+  final r = await FilePicker.platform.pickFiles(
+    allowMultiple: true,
+    type: FileType.custom,
+    allowedExtensions: [
+      ...imageExts.map((e) => e.substring(1)),
+      ...videoExts.map((e) => e.substring(1)),
+      'pdf',
+    ],
+  );
+  if (r == null) return [];
+  final paths = r.files.map((f) => f.path).whereType<String>().toList();
+  return LibraryService.itemsFromPaths(paths);
 }
